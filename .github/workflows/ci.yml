@@ -1,17 +1,15 @@
-name: CI
+name: Quality & Manifest Checks
 
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
-
-permissions:
-  contents: write
+  workflow_dispatch:
 
 jobs:
   lint-and-format:
-    name: Ruff Lint & Auto-Format
+    name: Ruff Lint & Format
     runs-on: ubuntu-latest
 
     steps:
@@ -26,17 +24,13 @@ jobs:
       - name: Set up Python 3.11+
         run: uv python install
 
-      - name: Auto-format & lint with Ruff
-        run: |
-          uvx ruff format .
-          uvx ruff check --fix .
+      - name: Install dependencies
+        run: uv sync --dev
 
-      - name: Commit auto-formatted changes
-        uses: stefanzweifel/git-auto-commit-action@v5
-        with:
-          commit_message: "style: auto-format with ruff"
+      - name: Check Ruff formatting
+        run: uvx ruff format --check .
 
-      - name: Verify clean Ruff check
+      - name: Run Ruff linter
         run: uvx ruff check .
 
   validate-k8s-manifests:
@@ -53,8 +47,14 @@ jobs:
       - name: Validate YAML syntax
         run: |
           uv run --with pyyaml python -c "
-          import glob, yaml
-          for path in glob.glob('deploy/**/*.yaml', recursive=True):
+          import glob, sys, yaml
+
+          files = sorted(glob.glob('deploy/**/*.yaml', recursive=True))
+          if not files:
+              print('No YAML files found under deploy/')
+              sys.exit(1)
+
+          for path in files:
               with open(path) as f:
                   list(yaml.safe_load_all(f))
               print(f'Valid YAML: {path}')
