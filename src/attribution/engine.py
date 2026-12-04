@@ -1,5 +1,6 @@
 import os
 import time
+
 import duckdb
 import pandas as pd
 
@@ -55,7 +56,8 @@ class AttributionEngine:
     def ingest_metrics(self, records: list[dict]):
         df = pd.DataFrame(records)
         with self._connect(read_only=False) as con:
-            con.execute("INSERT INTO raw_usage SELECT * FROM df")
+            con.register("incoming_df", df)
+            con.execute("INSERT INTO raw_usage SELECT * FROM incoming_df")
 
     def compute_unit_economics(self) -> pd.DataFrame:
         query = f"""
