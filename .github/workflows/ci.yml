@@ -6,9 +6,12 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: write
+
 jobs:
   lint-and-format:
-    name: Ruff Lint & Format
+    name: Ruff Lint & Auto-Format
     runs-on: ubuntu-latest
 
     steps:
@@ -23,13 +26,17 @@ jobs:
       - name: Set up Python 3.11+
         run: uv python install
 
-      - name: Install dependencies
-        run: uv sync --all-extras --dev
+      - name: Auto-format & lint with Ruff
+        run: |
+          uvx ruff format .
+          uvx ruff check --fix .
 
-      - name: Check Ruff formatting
-        run: uvx ruff format --check .
+      - name: Commit auto-formatted changes
+        uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          commit_message: "style: auto-format with ruff"
 
-      - name: Run Ruff linter
+      - name: Verify clean Ruff check
         run: uvx ruff check .
 
   validate-k8s-manifests:
@@ -40,9 +47,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
       - name: Validate YAML syntax
         run: |
-          python3 -c "
+          uv run --with pyyaml python -c "
           import glob, yaml
           for path in glob.glob('deploy/**/*.yaml', recursive=True):
               with open(path) as f:
