@@ -3,9 +3,9 @@
 # kube-finops-guard
 
 
-**A Kubernetes-native FinOps, Chargeback, and Self-Healing Budget Governance Engine for Multi-Tenant Data & AI Platforms.**
+**A Kubernetes-native FinOps, Chargeback, and Self-Healing Budget Governance Engine for Multi-Tenant Data & AI Platforms.** 
 
-[![Quality Checks](https://shields.io)](https://github.com/pavelchowdhury99/kube-finops-guard/actions/workflows/quality-checks.yml/badge.svg)
+[![Quality & Manifest Checks](https://img.shields.io/github/actions/workflow/status/pavelchowdhury99/kube-finops-guard/quality-checks.yml?style=for-the-badge&logo=githubactions&logoColor=white&label=Quality%20%26%20Manifest%20Checks)](https://github.com/pavelchowdhury99/kube-finops-guard/actions/workflows/quality-checks.yml)
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Kubernetes](https://img.shields.io/badge/Kubernetes-Operator-326CE5?style=for-the-badge&logo=kubernetes&logoColor=white)
 ![DuckDB](https://img.shields.io/badge/DuckDB-Unit%20Economics-FFF000?style=for-the-badge&logo=duckdb&logoColor=black)

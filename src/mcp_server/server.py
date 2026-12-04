@@ -21,26 +21,32 @@ def detect_waste_anomalies() -> list[dict]:
     anomalies = []
     for _, row in df.iterrows():
         if row["storage_penalty_usd"] > 5.0:
-            anomalies.append({
-                "tenant_id": row["tenant_id"],
-                "pipeline": row["pipeline_name"],
-                "issue": "ICEBERG_SMALL_FILE_PENALTY",
-                "penalty_usd": row["storage_penalty_usd"],
-                "recommendation": "Run Iceberg rewrite_data_files compaction (target 256MB).",
-            })
+            anomalies.append(
+                {
+                    "tenant_id": row["tenant_id"],
+                    "pipeline": row["pipeline_name"],
+                    "issue": "ICEBERG_SMALL_FILE_PENALTY",
+                    "penalty_usd": row["storage_penalty_usd"],
+                    "recommendation": "Run Iceberg rewrite_data_files compaction (target 256MB).",
+                }
+            )
         if row["llm_usd"] > (row["total_cost_usd"] * 0.6):
-            anomalies.append({
-                "tenant_id": row["tenant_id"],
-                "pipeline": row["pipeline_name"],
-                "issue": "HIGH_LLM_COST_RATIO",
-                "llm_usd": row["llm_usd"],
-                "recommendation": "Enable semantic caching or route low-complexity prompts to gpt-4o-mini.",
-            })
+            anomalies.append(
+                {
+                    "tenant_id": row["tenant_id"],
+                    "pipeline": row["pipeline_name"],
+                    "issue": "HIGH_LLM_COST_RATIO",
+                    "llm_usd": row["llm_usd"],
+                    "recommendation": "Enable semantic caching or route low-complexity prompts to gpt-4o-mini.",
+                }
+            )
     return anomalies
 
 
 @mcp.tool()
-def simulate_budget_impact(tenant_id: str, traffic_multiplier: float, use_mini_model: bool = False) -> dict:
+def simulate_budget_impact(
+    tenant_id: str, traffic_multiplier: float, use_mini_model: bool = False
+) -> dict:
     """What-if simulator to forecast spend under traffic growth or LLM model switching."""
     df = engine.compute_unit_economics()
     t_df = df[df["tenant_id"] == tenant_id]

@@ -37,7 +37,9 @@ def ensure_llm_routing_configmap(spec, namespace, logger, **_):
             logger.info(f"Auto-provisioned ConfigMap {cm_name}")
 
 
-@kopf.timer("finops.costallocator.io", "v1alpha1", "tenantbudgetpolicies", interval=15.0)
+@kopf.timer(
+    "finops.costallocator.io", "v1alpha1", "tenantbudgetpolicies", interval=15.0
+)
 def reconcile_budget(spec, status, name, namespace, patch, logger, **kwargs):
     tenant_id = spec["tenantId"]
     budget = float(spec["monthlyBudgetUsd"])
@@ -52,7 +54,9 @@ def reconcile_budget(spec, status, name, namespace, patch, logger, **kwargs):
 
     df = engine.compute_unit_economics()
     tenant_df = df[df["tenant_id"] == tenant_id]
-    current_spend = float(tenant_df["total_cost_usd"].sum()) if not tenant_df.empty else 0.0
+    current_spend = (
+        float(tenant_df["total_cost_usd"].sum()) if not tenant_df.empty else 0.0
+    )
     utilization = round((current_spend / budget) * 100.0, 2) if budget > 0 else 0.0
 
     core_v1 = kubernetes.client.CoreV1Api()
@@ -64,11 +68,15 @@ def reconcile_budget(spec, status, name, namespace, patch, logger, **kwargs):
         if "model" not in baseline:
             baseline["model"] = _read_current_model(core_v1, tenant_id, namespace)
         if "replicas" not in baseline:
-            baseline["replicas"] = _read_current_replicas(apps_v1, target_deploys, namespace)
+            baseline["replicas"] = _read_current_replicas(
+                apps_v1, target_deploys, namespace
+            )
 
         target_map = _compute_shrunk_replicas(baseline["replicas"], hard_shrink_pct)
         scaled = _scale_deployments(apps_v1, target_map, namespace, logger)
-        _patch_llm_configmap(core_v1, tenant_id, namespace, fallback_model, state, logger)
+        _patch_llm_configmap(
+            core_v1, tenant_id, namespace, fallback_model, state, logger
+        )
         action = f"Hard shrink ({hard_shrink_pct}%): replicas -> {scaled} & enforced {fallback_model}"
 
     # 2. SOFT BREACH (softThresholdPct <= utilization < hardThresholdPct)
@@ -77,11 +85,15 @@ def reconcile_budget(spec, status, name, namespace, patch, logger, **kwargs):
         if "model" not in baseline:
             baseline["model"] = _read_current_model(core_v1, tenant_id, namespace)
         if "replicas" not in baseline:
-            baseline["replicas"] = _read_current_replicas(apps_v1, target_deploys, namespace)
+            baseline["replicas"] = _read_current_replicas(
+                apps_v1, target_deploys, namespace
+            )
 
         target_map = _compute_shrunk_replicas(baseline["replicas"], soft_shrink_pct)
         scaled = _scale_deployments(apps_v1, target_map, namespace, logger)
-        _patch_llm_configmap(core_v1, tenant_id, namespace, fallback_model, state, logger)
+        _patch_llm_configmap(
+            core_v1, tenant_id, namespace, fallback_model, state, logger
+        )
         action = f"Soft shrink ({soft_shrink_pct}%): replicas -> {scaled} & downgraded to {fallback_model}"
 
     # 3. HEALTHY (< softThresholdPct): Restore exact snapshotted model & replicas
@@ -89,13 +101,19 @@ def reconcile_budget(spec, status, name, namespace, patch, logger, **kwargs):
         state = "HEALTHY"
         if baseline:
             orig_model = baseline.get("model", "gpt-4o")
-            _patch_llm_configmap(core_v1, tenant_id, namespace, orig_model, state, logger)
+            _patch_llm_configmap(
+                core_v1, tenant_id, namespace, orig_model, state, logger
+            )
 
             restored = {}
             if "replicas" in baseline:
-                restored = _scale_deployments(apps_v1, baseline["replicas"], namespace, logger)
+                restored = _scale_deployments(
+                    apps_v1, baseline["replicas"], namespace, logger
+                )
 
-            action = f"Recovered to HEALTHY: restored {orig_model} & replicas {restored}"
+            action = (
+                f"Recovered to HEALTHY: restored {orig_model} & replicas {restored}"
+            )
             baseline = {}
         else:
             action = "None"
@@ -111,7 +129,9 @@ def reconcile_budget(spec, status, name, namespace, patch, logger, **kwargs):
     patch.status["savedBaseline"] = baseline
 
 
-def _compute_shrunk_replicas(baseline_replicas: dict[str, int], shrink_pct: int) -> dict[str, int]:
+def _compute_shrunk_replicas(
+    baseline_replicas: dict[str, int], shrink_pct: int
+) -> dict[str, int]:
     """Calculates target replicas by reducing original baseline count by shrink_pct (0-100)."""
     keep_fraction = max(0.0, min(1.0, (100 - shrink_pct) / 100.0))
     return {
@@ -122,13 +142,17 @@ def _compute_shrunk_replicas(baseline_replicas: dict[str, int], shrink_pct: int)
 
 def _read_current_model(core_v1, tenant_id: str, namespace: str) -> str:
     try:
-        cm = core_v1.read_namespaced_config_map(name=f"{tenant_id}-llm-routing", namespace=namespace)
+        cm = core_v1.read_namespaced_config_map(
+            name=f"{tenant_id}-llm-routing", namespace=namespace
+        )
         return (cm.data or {}).get("ACTIVE_MODEL", "gpt-4o")
     except ApiException:
         return "gpt-4o"
 
 
-def _read_current_replicas(apps_v1, deploy_names: list[str], namespace: str) -> dict[str, int]:
+def _read_current_replicas(
+    apps_v1, deploy_names: list[str], namespace: str
+) -> dict[str, int]:
     snapshot = {}
     for name in deploy_names:
         try:
@@ -139,7 +163,9 @@ def _read_current_replicas(apps_v1, deploy_names: list[str], namespace: str) -> 
     return snapshot
 
 
-def _patch_llm_configmap(core_v1, tenant_id: str, namespace: str, model: str, state: str, logger):
+def _patch_llm_configmap(
+    core_v1, tenant_id: str, namespace: str, model: str, state: str, logger
+):
     try:
         core_v1.patch_namespaced_config_map(
             name=f"{tenant_id}-llm-routing",
@@ -150,7 +176,9 @@ def _patch_llm_configmap(core_v1, tenant_id: str, namespace: str, model: str, st
         logger.warning(f"ConfigMap {tenant_id}-llm-routing not found: {e}")
 
 
-def _scale_deployments(apps_v1, replica_map: dict[str, int], namespace: str, logger) -> dict[str, int]:
+def _scale_deployments(
+    apps_v1, replica_map: dict[str, int], namespace: str, logger
+) -> dict[str, int]:
     applied = {}
     for deploy_name, count in replica_map.items():
         try:
