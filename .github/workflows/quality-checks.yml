@@ -1,10 +1,11 @@
-name: CI
+name: Quality & Manifest Checks
 
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 jobs:
   lint-and-format:
@@ -24,7 +25,7 @@ jobs:
         run: uv python install
 
       - name: Install dependencies
-        run: uv sync --all-extras --dev
+        run: uv sync --dev
 
       - name: Check Ruff formatting
         run: uvx ruff format --check .
@@ -40,11 +41,20 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
       - name: Validate YAML syntax
         run: |
-          python3 -c "
-          import glob, yaml
-          for path in glob.glob('deploy/**/*.yaml', recursive=True):
+          uv run --with pyyaml python -c "
+          import glob, sys, yaml
+
+          files = sorted(glob.glob('deploy/**/*.yaml', recursive=True))
+          if not files:
+              print('No YAML files found under deploy/')
+              sys.exit(1)
+
+          for path in files:
               with open(path) as f:
                   list(yaml.safe_load_all(f))
               print(f'Valid YAML: {path}')

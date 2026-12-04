@@ -5,7 +5,7 @@
 
 **A Kubernetes-native FinOps, Chargeback, and Self-Healing Budget Governance Engine for Multi-Tenant Data & AI Platforms.**
 
-![CI](https://github.com/pavelchowdhury99/kube-finops-guard/actions/workflows/ci.yml/badge.svg)
+[![Quality Checks](https://shields.io)](https://github.com/pavelchowdhury99/kube-finops-guard/actions/workflows/quality-checks.yml/badge.svg)
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Kubernetes](https://img.shields.io/badge/Kubernetes-Operator-326CE5?style=for-the-badge&logo=kubernetes&logoColor=white)
 ![DuckDB](https://img.shields.io/badge/DuckDB-Unit%20Economics-FFF000?style=for-the-badge&logo=duckdb&logoColor=black)
