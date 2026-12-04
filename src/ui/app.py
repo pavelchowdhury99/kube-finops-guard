@@ -1,10 +1,20 @@
 import subprocess
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
 import kubernetes
-from kubernetes.client.rest import ApiException
-import streamlit as st
 import plotly.express as px
+import streamlit as st
+import urllib3
+from kubernetes.client.rest import ApiException
+
 from src.attribution.engine import AttributionEngine
+
+K8S_ERRORS = (
+    ApiException,
+    kubernetes.config.ConfigException,
+    urllib3.exceptions.HTTPError,
+    OSError,
+)
 
 st.set_page_config(
     page_title="kube-finops-guard | K8s Data & AI Chargeback", layout="wide"
@@ -41,7 +51,7 @@ spike_type = st.sidebar.radio(
 if st.sidebar.button(
     "Inject Telemetry Event", type="primary", use_container_width=True
 ):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if spike_type == "Normal Spark ETL + Batch Inference":
         record = {
             "ts": now,
@@ -108,7 +118,7 @@ try:
         name=policy_name,
     )
     current_budget = float(policy_obj["spec"].get("monthlyBudgetUsd", 250.0))
-except Exception:
+except K8S_ERRORS:
     pass
 
 new_budget = st.sidebar.number_input(
@@ -142,7 +152,7 @@ if update_clicked or boost_clicked:
         st.sidebar.error(
             f"Could not find `{policy_name}` in default namespace (HTTP {e.status})."
         )
-    except Exception as e:
+    except K8S_ERRORS as e:
         st.sidebar.error(f"Kubernetes connection error: {e}")
 
 # ==============================================================================
@@ -180,7 +190,7 @@ try:
         text=True,
     )
     st.code(out, language="text")
-except Exception:
+except (OSError, subprocess.CalledProcessError):
     st.caption(
         "Connect a Kind cluster via `make demo` to view live CRD enforcement states."
     )

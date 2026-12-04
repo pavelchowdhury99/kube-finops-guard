@@ -1,4 +1,5 @@
 from fastmcp import FastMCP
+
 from src.attribution.engine import AttributionEngine
 
 mcp = FastMCP("kube-finops-guard")

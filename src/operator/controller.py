@@ -1,8 +1,10 @@
 import logging
 import math
+
 import kopf
 import kubernetes
 from kubernetes.client.rest import ApiException
+
 from src.attribution.engine import AttributionEngine
 
 engine = AttributionEngine()
