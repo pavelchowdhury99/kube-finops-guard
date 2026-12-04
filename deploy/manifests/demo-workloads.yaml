@@ -1,0 +1,153 @@
+# ==============================================================================
+# 1. DYNAMIC LLM ROUTING CONFIGMAP
+# Acts as a live circuit-breaker & model-routing switch for team-ml-search.
+# When spend crosses 80%, the Kopf FinOps operator automatically patches
+# ACTIVE_MODEL -> "gpt-4o-mini" and BUDGET_STATE -> "SOFT_ALERT_DOWNGRADED"
+# without needing to restart any running application pods.
+# ==============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: team-ml-search-llm-routing
+  labels:
+    tenant_id: "team-ml-search"          # Identifies which tenant owns this routing config
+data:
+  ACTIVE_MODEL: "gpt-4o"                 # Default primary LLM model when within budget
+  BUDGET_STATE: "HEALTHY"                # Live guardrail state: HEALTHY | SOFT_ALERT_DOWNGRADED | HARD_THROTTLED
+
+---
+# ==============================================================================
+# 2. BEST-EFFORT BATCH WORKLOAD (ELIGIBLE FOR 100% HARD-BREACH SCALE-DOWN)
+# Represents non-urgent background jobs (e.g., nightly Spark feature backfills).
+# Listed in `targetBestEffortDeployments` below, so the operator scales this
+# deployment from 3 replicas down to 0 when the tenant hits 100% of its budget.
+# ==============================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: team-ml-search-spark-best-effort
+  labels:
+    tenant_id: "team-ml-search"          # Required by ValidatingAdmissionPolicy & operator selectors
+    workload_tier: "best-effort"
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: spark-best-effort
+  template:
+    metadata:
+      labels:
+        app: spark-best-effort
+        tenant_id: "team-ml-search"      # Inherited by Pods so Prometheus/OpenCost can attribute CPU/RAM cost
+        workload_tier: "best-effort"
+    spec:
+      containers:
+        - name: worker
+          image: busybox:1.36
+          command: ["sh", "-c", "sleep 3600"]
+
+---
+# ==============================================================================
+# 3. CRITICAL SLA WORKLOAD (PROTECTED FROM HARD-BREACH TERMINATION)
+# Represents customer-facing or mission-critical pipelines that must stay online.
+# Intentionally omitted from `targetBestEffortDeployments` so it keeps running
+# with 3 replicas even if the tenant hits 100% HARD_THROTTLED status.
+# ==============================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: team-ml-search-must-not-die
+  labels:
+    tenant_id: "team-ml-search"          # Required by ValidatingAdmissionPolicy
+    workload_tier: "critical-sla"
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: spark-must-not-die
+  template:
+    metadata:
+      labels:
+        app: spark-must-not-die
+        tenant_id: "team-ml-search"      # Required on Pod template for Prometheus cost attribution
+        workload_tier: "critical-sla"
+    spec:
+      containers:
+        - name: worker
+          image: busybox:1.36
+          command: ["sh", "-c", "sleep 3600"]
+
+---
+# ==============================================================================
+# 4. SIMULATED AI APPLICATION / RAG SERVICE (LIVE MODEL SWITCHING DEMO)
+# Mounts `team-ml-search-llm-routing` as live files under `/etc/finops/`.
+# Logs every 5 seconds which LLM model & budget state it is actively using so
+# you can watch it switch from `gpt-4o` -> `gpt-4o-mini` live in `kubectl logs`.
+# ==============================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: team-ml-search-ai-rag-service
+  labels:
+    tenant_id: "team-ml-search"          # Required by ValidatingAdmissionPolicy
+    workload_tier: "ai-inference"
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: ai-rag-service
+  template:
+    metadata:
+      labels:
+        app: ai-rag-service
+        tenant_id: "team-ml-search"      # Required on Pod template for Prometheus cost attribution
+        workload_tier: "ai-inference"
+    spec:
+      containers:
+        - name: rag-worker
+          image: busybox:1.36
+          command:
+            - "sh"
+            - "-c"
+            - |
+              while true; do
+                MODEL=$(cat /etc/finops/ACTIVE_MODEL)
+                STATE=$(cat /etc/finops/BUDGET_STATE)
+                echo "[$(date -u +%H:%M:%S)] [ai-rag-service] Processing prompt | ACTIVE_MODEL=$MODEL | BUDGET_STATE=$STATE"
+                sleep 5
+              done
+          volumeMounts:
+            - name: finops-routing-vol
+              mountPath: /etc/finops     # Kubernetes updates files here automatically on ConfigMap patch
+              readOnly: true
+      volumes:
+        - name: finops-routing-vol
+          configMap:
+            name: team-ml-search-llm-routing
+
+---
+# ==============================================================================
+# 5. TENANT BUDGET POLICY (CUSTOM RESOURCE WATCHED BY KOPF OPERATOR)
+# Declarative FinOps contract for `team-ml-search` ($250/month cap).
+# - At 80% ($200): Downgrades LLM ConfigMap to `gpt-4o-mini` and shrinks best-effort
+#   replicas by 50% (3 -> floor(3 * 0.50) = 1 replica).
+# - At 100% ($250): Shrinks `targetBestEffortDeployments` by 100% (down to 0 replicas).
+# - Below 80% (if budget raised): Restores original LLM model and all 3 replicas.
+# ==============================================================================
+apiVersion: finops.costallocator.io/v1alpha1
+kind: TenantBudgetPolicy
+metadata:
+  name: team-ml-search-policy
+  labels:
+    tenant_id: "team-ml-search"
+spec:
+  tenantId: "team-ml-search"
+  monthlyBudgetUsd: 250.0
+  softThresholdPct: 80
+  softReplicaShrinkPct: 50       # Halves baseline replicas on soft breach (3 -> 1)
+  hardThresholdPct: 100
+  hardReplicaShrinkPct: 100      # Scales baseline replicas to 0 on hard breach (3 -> 0)
+  llmFallbackModel: "gpt-4o-mini"
+  targetBestEffortDeployments:
+    - "team-ml-search-spark-best-effort"
+    - "team-ml-search-ai-rag-service"

@@ -1,0 +1,31 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: require-tenant-id-label
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["apps", "batch"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["deployments", "statefulsets", "jobs", "cronjobs"]
+  validations:
+    - expression: "has(object.metadata.labels) && 'tenant_id' in object.metadata.labels && size(object.metadata.labels['tenant_id']) > 0"
+      message: "FinOps Policy Violation: All workloads must specify a non-empty 'tenant_id' label in metadata.labels."
+    - expression: "has(object.spec.template.metadata.labels) && 'tenant_id' in object.spec.template.metadata.labels && size(object.spec.template.metadata.labels['tenant_id']) > 0"
+      message: "FinOps Policy Violation: Pod template must inherit the 'tenant_id' label for cost attribution."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: require-tenant-id-binding
+spec:
+  policyName: require-tenant-id-label
+  validationActions: ["Deny"]
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values: ["kube-system", "kube-public", "kube-node-lease", "local-path-storage"]

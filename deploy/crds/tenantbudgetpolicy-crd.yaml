@@ -1,0 +1,136 @@
+# ==============================================================================
+# CUSTOM RESOURCE DEFINITION: TenantBudgetPolicy (short name: `tbp`)
+# Extends the Kubernetes API so platform teams can declare monthly FinOps spend
+# caps and automated multi-stage guardrails per tenant using standard YAML.
+#
+# Usage:
+#   kubectl apply -f deploy/crds/tenantbudgetpolicy-crd.yaml
+#   kubectl get tbp
+# ==============================================================================
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  # Must strictly follow `<plural>.<group>` naming convention
+  name: tenantbudgetpolicies.finops.costallocator.io
+spec:
+  # Custom API group (`apiVersion: finops.costallocator.io/v1alpha1`)
+  group: finops.costallocator.io
+  names:
+    kind: TenantBudgetPolicy          # Resource kind used in manifest YAML files
+    listKind: TenantBudgetPolicyList  # Collection type returned by list API queries
+    plural: tenantbudgetpolicies      # REST endpoint & `kubectl get tenantbudgetpolicies`
+    singular: tenantbudgetpolicy      # Singular CLI alias
+    shortNames:
+      - tbp                           # Shorthand alias (`kubectl get tbp`)
+  scope: Namespaced                   # Policies are scoped per Kubernetes namespace
+  versions:
+    - name: v1alpha1
+      served: true                    # Exposes this API version via the K8s API server
+      storage: true                   # Persists objects using this schema version in etcd
+      subresources:
+        # Separates `.spec` (user-desired config) from `.status` (operator-managed state)
+        # so frequent spend updates never trigger spec-change reconciliation loops.
+        status: {}
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            # ------------------------------------------------------------------
+            # `.spec`: Desired FinOps Policy (Configured by Platform / Tenant Admins)
+            # ------------------------------------------------------------------
+            spec:
+              type: object
+              required:
+                - tenantId
+                - monthlyBudgetUsd
+                - softThresholdPct
+                - hardThresholdPct
+              properties:
+                tenantId:
+                  type: string
+                  description: "Unique tenant identifier matching `tenant_id` pod labels and DuckDB telemetry."
+                monthlyBudgetUsd:
+                  type: number
+                  minimum: 0
+                  description: "Maximum allowed monthly spend in USD for this tenant."
+                softThresholdPct:
+                  type: integer
+                  minimum: 1
+                  maximum: 100
+                  default: 80
+                  description: "Budget utilization % that triggers LLM model downgrade and soft replica shrink."
+                softReplicaShrinkPct:
+                  type: integer
+                  minimum: 0
+                  maximum: 100
+                  default: 50
+                  description: "Percentage (0-100) by which to shrink `targetBestEffortDeployments` replicas on soft breach (e.g., 50 halves baseline replicas)."
+                hardThresholdPct:
+                  type: integer
+                  minimum: 1
+                  maximum: 100
+                  default: 100
+                  description: "Budget utilization % that triggers hard throttling."
+                hardReplicaShrinkPct:
+                  type: integer
+                  minimum: 0
+                  maximum: 100
+                  default: 100
+                  description: "Percentage (0-100) by which to shrink `targetBestEffortDeployments` replicas on hard breach (100 scales replicas to 0)."
+                llmFallbackModel:
+                  type: string
+                  default: "gpt-4o-mini"
+                  description: "Cost-efficient LLM model written to `<tenantId>-llm-routing` ConfigMap upon soft/hard breach."
+                targetBestEffortDeployments:
+                  type: array
+                  items:
+                    type: string
+                  default: []
+                  description: "List of non-critical Deployment names in the same namespace eligible for automated replica shrinking."
+
+            # ------------------------------------------------------------------
+            # `.status`: Observed State & Recovery Memory (Managed by Kopf Operator)
+            # ------------------------------------------------------------------
+            status:
+              type: object
+              properties:
+                currentSpendUsd:
+                  type: number
+                  description: "Latest cumulative tenant spend in USD computed by the DuckDB attribution engine."
+                utilizationPct:
+                  type: number
+                  description: "Current budget utilization percentage `(currentSpendUsd / monthlyBudgetUsd) * 100`."
+                state:
+                  type: string
+                  description: "Current guardrail state: HEALTHY | SOFT_ALERT_DOWNGRADED | HARD_THROTTLED."
+                lastAction:
+                  type: string
+                  description: "Human-readable audit summary of the most recent remediation or recovery action."
+                savedBaseline:
+                  type: object
+                  # Allows storing arbitrary nested dictionaries (e.g., `{"model": "gpt-4o", "replicas": {"spark-job": 3}}`)
+                  # in etcd so the operator remains stateless and restores exact pre-breach values upon recovery.
+                  x-kubernetes-preserve-unknown-fields: true
+
+      # ------------------------------------------------------------------------
+      # Custom Columns rendered automatically when running `kubectl get tbp`
+      # ------------------------------------------------------------------------
+      additionalPrinterColumns:
+        - name: Tenant
+          type: string
+          jsonPath: .spec.tenantId
+        - name: Budget
+          type: number
+          jsonPath: .spec.monthlyBudgetUsd
+        - name: Spend
+          type: number
+          jsonPath: .status.currentSpendUsd
+        - name: Util%
+          type: number
+          jsonPath: .status.utilizationPct
+        - name: State
+          type: string
+          jsonPath: .status.state
+        - name: Age
+          type: date
+          jsonPath: .metadata.creationTimestamp

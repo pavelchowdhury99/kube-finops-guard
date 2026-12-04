@@ -1,0 +1,20 @@
+Project Brief: datum-finops (Multi-Tenant K8s Data & AI FinOps Engine)
+
+• Goal: Build an open-source, Kubernetes-native FinOps & Chargeback Engine for multi-tenant data and AI platforms (targeting Staff/Principal Data & AI Platform Engineer portfolios).
+• Core Problem Solved: Translates raw cloud infrastructure and AI bills into per-tenant, per-pipeline unit economics and enforces automated budget guardrails across shared compute, storage, and LLM workloads.
+• Architecture & Stack:
+	1. Telemetry & Attribution Engine (Python, Prometheus, DuckDB/Apache Iceberg): Scrapes K8s pod metrics, Spark/Flink throughput metrics, Iceberg/Paimon table metadata (including small-file API penalties), and LLM gateway token usage. Splits shared cluster and idle-node overhead proportionally by tenant workload.
+	2. Active Governance K8s Operator (Python Kopf or Go Kubebuilder + Custom CRD TenantBudgetPolicy): Watches tenant spend against thresholds (80% soft alert + LLM model downgrade; 100% hard throttle that automatically scales down best-effort Spark/Flink deployments).
+	3. AI Cost Copilot (FastMCP Server): Exposes tools (get_tenant_spend, detect_waste_anomalies, simulate_budget_impact) for natural-language cost debugging in Cursor/Claude/Slack.
+	4. Chargeback UI & Local Sandbox (Streamlit, Kind, Helm): One-command make demo setup with a synthetic cost-spike simulator showing end-to-end budget breach and auto-remediation.
+
+
+
+{
+  "mcpServers": {
+    "kube-finops-guard": {
+      "command": "python",
+      "args": ["-m", "src.mcp_server.server"]
+    }
+  }
+}
