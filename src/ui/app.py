@@ -6,7 +6,9 @@ import streamlit as st
 import plotly.express as px
 from src.attribution.engine import AttributionEngine
 
-st.set_page_config(page_title="kube-finops-guard | K8s Data & AI Chargeback", layout="wide")
+st.set_page_config(
+    page_title="kube-finops-guard | K8s Data & AI Chargeback", layout="wide"
+)
 engine = AttributionEngine()
 
 
@@ -24,7 +26,9 @@ st.title("kube-finops-guard: K8s Data & AI FinOps Engine")
 # SIDEBAR 1: SYNTHETIC COST-SPIKE SIMULATOR
 # ==============================================================================
 st.sidebar.header("1. Cost-Spike Simulator")
-tenant = st.sidebar.selectbox("Target Tenant", ["team-ml-search", "team-data-eng", "team-growth-ai"])
+tenant = st.sidebar.selectbox(
+    "Target Tenant", ["team-ml-search", "team-data-eng", "team-growth-ai"]
+)
 spike_type = st.sidebar.radio(
     "Inject Workload Event",
     [
@@ -34,28 +38,54 @@ spike_type = st.sidebar.radio(
     ],
 )
 
-if st.sidebar.button("Inject Telemetry Event", type="primary", use_container_width=True):
+if st.sidebar.button(
+    "Inject Telemetry Event", type="primary", use_container_width=True
+):
     now = datetime.now(timezone.utc)
     if spike_type == "Normal Spark ETL + Batch Inference":
         record = {
-            "ts": now, "tenant_id": tenant, "pipeline_name": "daily-feature-backfill",
-            "workload_type": "spark", "cpu_core_hrs": 40.0, "mem_gb_hrs": 160.0,
-            "llm_model": "gpt-4o-mini", "prompt_tokens": 200_000, "completion_tokens": 50_000,
-            "iceberg_file_count": 120, "iceberg_avg_file_mb": 128.0, "rows_processed": 15_000_000,
+            "ts": now,
+            "tenant_id": tenant,
+            "pipeline_name": "daily-feature-backfill",
+            "workload_type": "spark",
+            "cpu_core_hrs": 40.0,
+            "mem_gb_hrs": 160.0,
+            "llm_model": "gpt-4o-mini",
+            "prompt_tokens": 200_000,
+            "completion_tokens": 50_000,
+            "iceberg_file_count": 120,
+            "iceberg_avg_file_mb": 128.0,
+            "rows_processed": 15_000_000,
         }
     elif spike_type == "LLM Prompt Loop Spike (GPT-4o)":
         record = {
-            "ts": now, "tenant_id": tenant, "pipeline_name": "rag-agent-reranker",
-            "workload_type": "llm-gateway", "cpu_core_hrs": 12.0, "mem_gb_hrs": 32.0,
-            "llm_model": "gpt-4o", "prompt_tokens": 45_000_000, "completion_tokens": 12_000_000,
-            "iceberg_file_count": 0, "iceberg_avg_file_mb": 0.0, "rows_processed": 500_000,
+            "ts": now,
+            "tenant_id": tenant,
+            "pipeline_name": "rag-agent-reranker",
+            "workload_type": "llm-gateway",
+            "cpu_core_hrs": 12.0,
+            "mem_gb_hrs": 32.0,
+            "llm_model": "gpt-4o",
+            "prompt_tokens": 45_000_000,
+            "completion_tokens": 12_000_000,
+            "iceberg_file_count": 0,
+            "iceberg_avg_file_mb": 0.0,
+            "rows_processed": 500_000,
         }
     else:
         record = {
-            "ts": now, "tenant_id": tenant, "pipeline_name": "cdc-streaming-ingest",
-            "workload_type": "flink", "cpu_core_hrs": 25.0, "mem_gb_hrs": 64.0,
-            "llm_model": "none", "prompt_tokens": 0, "completion_tokens": 0,
-            "iceberg_file_count": 480_000, "iceberg_avg_file_mb": 0.4, "rows_processed": 2_000_000,
+            "ts": now,
+            "tenant_id": tenant,
+            "pipeline_name": "cdc-streaming-ingest",
+            "workload_type": "flink",
+            "cpu_core_hrs": 25.0,
+            "mem_gb_hrs": 64.0,
+            "llm_model": "none",
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "iceberg_file_count": 480_000,
+            "iceberg_avg_file_mb": 0.4,
+            "rows_processed": 2_000_000,
         }
     engine.ingest_metrics([record])
     st.sidebar.success(f"Ingested {spike_type} for {tenant}!")
@@ -109,7 +139,9 @@ if update_clicked or boost_clicked:
             f"Patched `{policy_name}` budget to **${target_budget:,.2f}**! Operator will reconcile within 15s."
         )
     except ApiException as e:
-        st.sidebar.error(f"Could not find `{policy_name}` in default namespace (HTTP {e.status}).")
+        st.sidebar.error(
+            f"Could not find `{policy_name}` in default namespace (HTTP {e.status})."
+        )
     except Exception as e:
         st.sidebar.error(f"Kubernetes connection error: {e}")
 
@@ -149,4 +181,6 @@ try:
     )
     st.code(out, language="text")
 except Exception:
-    st.caption("Connect a Kind cluster via `make demo` to view live CRD enforcement states.")
+    st.caption(
+        "Connect a Kind cluster via `make demo` to view live CRD enforcement states."
+    )

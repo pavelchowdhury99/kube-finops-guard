@@ -66,9 +66,9 @@ class AttributionEngine:
                 SUM(cpu_core_hrs * {CPU_CORE_HR_RATE} + mem_gb_hrs * {MEM_GB_HR_RATE}) AS direct_compute_usd,
                 SUM(
                     CASE llm_model
-                        WHEN 'gpt-4o' THEN prompt_tokens * {LLM_RATES['gpt-4o']['in']} + completion_tokens * {LLM_RATES['gpt-4o']['out']}
-                        WHEN 'gpt-4o-mini' THEN prompt_tokens * {LLM_RATES['gpt-4o-mini']['in']} + completion_tokens * {LLM_RATES['gpt-4o-mini']['out']}
-                        WHEN 'claude-3-5-sonnet' THEN prompt_tokens * {LLM_RATES['claude-3-5-sonnet']['in']} + completion_tokens * {LLM_RATES['claude-3-5-sonnet']['out']}
+                        WHEN 'gpt-4o' THEN prompt_tokens * {LLM_RATES["gpt-4o"]["in"]} + completion_tokens * {LLM_RATES["gpt-4o"]["out"]}
+                        WHEN 'gpt-4o-mini' THEN prompt_tokens * {LLM_RATES["gpt-4o-mini"]["in"]} + completion_tokens * {LLM_RATES["gpt-4o-mini"]["out"]}
+                        WHEN 'claude-3-5-sonnet' THEN prompt_tokens * {LLM_RATES["claude-3-5-sonnet"]["in"]} + completion_tokens * {LLM_RATES["claude-3-5-sonnet"]["out"]}
                         ELSE 0
                     END
                 ) AS llm_usd,
