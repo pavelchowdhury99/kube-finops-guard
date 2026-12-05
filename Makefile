@@ -76,3 +76,6 @@ collect:
 	fi; \
 	sleep 3; \
 	uv run python -m src.telemetry.collector
+
+view-stats:
+	uv run python scripts/test_duckdb_s3.py
