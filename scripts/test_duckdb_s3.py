@@ -22,7 +22,8 @@ def inspect_all_telemetry() -> None:
         client_kwargs={"endpoint_url": endpoint},
     )
 
-    compute_files = fs.glob("finops-telemetry/raw/compute/*.parquet")
+    # compute_files = fs.glob("finops-telemetry/raw/compute/*.parquet")
+    compute_files = fs.glob("finops-telemetry/raw/opencost/*.parquet")
     event_files = fs.glob("finops-telemetry/raw/simulated-events/*.parquet")
     print(
         f"MinIO files found -> compute: {len(compute_files)} | artificial events: {len(event_files)}\n"

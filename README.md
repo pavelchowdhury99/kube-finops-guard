@@ -51,7 +51,7 @@ flowchart TD
 
     subgraph LAKE["2. Lakehouse & Engine"]
         direction TB
-        S3[("<b>MinIO / S3</b><br/>raw/compute<br/>raw/simulated-events")]
+        S3[("<b>MinIO / S3</b><br/>raw/opencost<br/>raw/simulated-events")]
         ENG["<b>AttributionEngine</b><br/>in-memory DuckDB<br/>compute, LLM, Iceberg, idle<br/>cost per 1M rows"]
         S3 --> ENG
     end
@@ -137,10 +137,11 @@ spec:
 
 </details>
 
-### 4. Stateless telemetry pipeline: `src/telemetry/collector.py`
+### 4. Stateless telemetry pipeline: `src/telemetry/opencost_collector.py`
 Everything is immutable Parquet under `s3://finops-telemetry/raw/<source>/`, and the engine unions all sources.
 
-* **Prometheus collector (`make collect`):** per-tenant CPU core-hours, memory GB-hours and cluster allocatable CPU, joined to `tenant_id` pod labels from `kube-state-metrics`. One batch per scrape goes to `raw/compute/` via `AttributionEngine.write_batch()`.
+* **OpenCost collector (`make collect`):** per-tenant, per-pod CPU core-hours, memory GB-hours and OpenCost-priced compute cost (CSV pricing), plus cluster idle cost, from the OpenCost allocation API. One batch per scrape goes to `raw/opencost/` via `AttributionEngine.write_batch()`.
+* **Manual Prometheus collector (`make collect-manual`):** `src/telemetry/manual_collector.py` computes CPU/memory usage from Prometheus and writes to `raw/compute/`, priced with the engine's static rates. Kept as a fallback; avoid running it alongside the OpenCost collector or the same pods are counted twice.
 * **Simulator events:** the UI spike simulator writes to `raw/simulated-events/` via `ingest_metrics()`, so demo spikes and real scrapes share one pipeline.
 * **MinIO in Kind:** `deploy/manifests/minio.yaml` deploys MinIO and a bucket-init Job. Credentials come from a git-ignored `.env`, turned into a `Secret` by `make deploy-minio`.
 
@@ -338,7 +339,7 @@ kube-finops-guard/
 ├── scripts/test_duckdb_s3.py         # Inspect raw Parquet + unified unit economics
 ├── src/
 │   ├── attribution/engine.py         # S3 + DuckDB unit economics, SOURCE_SELECTS registry
-│   ├── telemetry/                    # collector.py, collector_template.py, .env.example
+│   ├── telemetry/                    # opencost_collector.py, collector_template.py, .env.example
 │   ├── operator/controller.py        # Kopf reconciliation controller
 │   ├── mcp_server/server.py          # FastMCP cost copilot
 │   └── ui/app.py                     # Streamlit UI, spike simulator, budget control

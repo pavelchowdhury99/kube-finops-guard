@@ -28,4 +28,4 @@ spec:
       matchExpressions:
         - key: kubernetes.io/metadata.name
           operator: NotIn
-          values: ["kube-system", "kube-public", "kube-node-lease", "local-path-storage", "monitoring"]
+          values: ["kube-system", "kube-public", "kube-node-lease", "local-path-storage", "monitoring", "opencost"]
