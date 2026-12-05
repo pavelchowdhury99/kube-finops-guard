@@ -2,16 +2,11 @@
 
 import os
 from datetime import UTC, datetime
-from pathlib import Path
 
 import httpx
 import pandas as pd
-from dotenv import load_dotenv
 
 from src.attribution.engine import AttributionEngine
-
-ENV_PATH = Path(__file__).resolve().parents[2] / "deploy" / "manifests" / ".env"
-load_dotenv(ENV_PATH)
 
 PROMETHEUS_URL = os.getenv("PROMETHEUS_URL", "http://localhost:9090")
 

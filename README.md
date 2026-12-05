@@ -336,10 +336,10 @@ kube-finops-guard/
 │   ├── policies/require-tenant-label.yaml  # CEL ValidatingAdmissionPolicy
 │   └── manifests/                          # demo-workloads, minio, .env.example
 ├── docs/assets/                      # demo.gif, demo.tape (VHS script), streamlit_ui.png
-├── scripts/test_duckdb_s3.py         # Inspect raw Parquet + unified unit economics
+├── scripts/inspect_telemetry.py        # Inspect raw Parquet + unified unit economics
 ├── src/
 │   ├── attribution/engine.py         # S3 + DuckDB unit economics, SOURCE_SELECTS registry
-│   ├── telemetry/                    # opencost_collector.py, collector_template.py, .env.example
+│   ├── telemetry/                    # opencost_collector.py, manual_collector.py, collector_template.py
 │   ├── operator/controller.py        # Kopf reconciliation controller
 │   ├── mcp_server/server.py          # FastMCP cost copilot
 │   └── ui/app.py                     # Streamlit UI, spike simulator, budget control

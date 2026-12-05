@@ -5,7 +5,7 @@ PYTHONPATH := $(CURDIR)
 export KUBECONFIG
 export PYTHONPATH
 
-.PHONY: setup cluster-up deploy-crds workflow-deployment deploy-minio prometheus opencost collect collect-manual run-operator run-ui collect demo stop clean
+.PHONY: setup cluster-up deploy-crds workflow-deployment deploy-minio prometheus opencost run-operator run-ui collect collect-manual collect-manual-spike view-stats demo stop clean
 
 setup:
 	uv sync
@@ -61,8 +61,7 @@ opencost:
 		--set opencost.customPricing.provider=csv \
 		--set opencost.customPricing.configmapName=opencost-custom-pricing \
 		--set opencost.customPricing.configPath=/tmp/custom-config/pricing-schema.csv
-	kubectl --kubeconfig $(KUBECONFIG) -n opencost rollout status deployment/opencost --timeout=90s
-
+	kubectl --kubeconfig $(KUBECONFIG) -n opencost rollout status deployment/opencost --timeout=180s
 
 run-operator:
 	uv run kopf run src/operator/controller.py --namespace=default
@@ -92,15 +91,20 @@ clean: stop
 	kind delete cluster --name $(CLUSTER_NAME) --kubeconfig $(KUBECONFIG) || true
 	rm -f $(KUBECONFIG)
 
-# One telemetry scrape. Forwards Prometheus (and MinIO, unless `make demo` already exposes :9000).
+# One telemetry scrape. Forwards OpenCost and MinIO unless `make demo` already exposes :9003 / :9000.
 collect:
 	@trap 'kill 0' EXIT; \
-	kubectl --kubeconfig $(KUBECONFIG) -n opencost port-forward svc/opencost 9003:9003 >/dev/null & \
+	if ! nc -z localhost 9003 2>/dev/null; then \
+		kubectl --kubeconfig $(KUBECONFIG) -n opencost port-forward svc/opencost 9003:9003 >/dev/null & \
+	fi; \
 	if ! nc -z localhost 9000 2>/dev/null; then \
 		kubectl --kubeconfig $(KUBECONFIG) -n default port-forward svc/minio 9000:9000 >/dev/null & \
 	fi; \
 	sleep 3; \
 	uv run python -m src.telemetry.opencost_collector
+
+collect-manual-spike:
+	SIMULATE_PRICE_MULTIPLIER=1000000 uv run python -m src.telemetry.opencost_collector
 
 collect-manual:
 	@trap 'kill 0' EXIT; \
@@ -112,4 +116,4 @@ collect-manual:
 	uv run python -m src.telemetry.manual_collector
 
 view-stats:
-	uv run python scripts/test_duckdb_s3.py
+	uv run python scripts/inspect_telemetry.py
