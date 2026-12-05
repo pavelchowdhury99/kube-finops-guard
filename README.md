@@ -2,197 +2,215 @@
 
 # kube-finops-guard
 
-
-**A Kubernetes-native FinOps, Chargeback, and Self-Healing Budget Governance Engine for Multi-Tenant Data & AI Platforms.** 
+**Kubernetes-native FinOps, chargeback and self-healing budget governance for multi-tenant data & AI platforms.**
 
 [![Quality & Manifest Checks](https://img.shields.io/github/actions/workflow/status/pavelchowdhury99/kube-finops-guard/quality-checks.yml?style=for-the-badge&logo=githubactions&logoColor=white&label=Quality%20%26%20Manifest%20Checks)](https://github.com/pavelchowdhury99/kube-finops-guard/actions/workflows/quality-checks.yml)
-![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Kubernetes](https://img.shields.io/badge/Kubernetes-Operator-326CE5?style=for-the-badge&logo=kubernetes&logoColor=white)
 ![DuckDB](https://img.shields.io/badge/DuckDB-Unit%20Economics-FFF000?style=for-the-badge&logo=duckdb&logoColor=black)
 ![Apache Iceberg](https://img.shields.io/badge/Apache%20Iceberg-FinOps-1E90FF?style=for-the-badge)
 ![FastMCP](https://img.shields.io/badge/MCP-AI%20Cost%20Copilot-10B981?style=for-the-badge)
 
-[Architecture](#architecture--closed-loop-control-plane) • [Live Demo](#live-self-healing-guardrails-demo) • [Key Capabilities](#key-capabilities) • [Quickstart Demo](#quickstart-local-sandbox-demo) • [Production Roadmap](#production-architecture-roadmap)
+[Demo](#demo) • [Architecture](#architecture) • [Capabilities](#key-capabilities) • [Quickstart](#quickstart) • [Add a Collector](#adding-a-collector) • [Roadmap](#roadmap)
 
 </div>
 
 ---
 
-`kube-finops-guard` bridges the gap between passive cloud billing dashboards and active cluster enforcement. It attributes shared Kubernetes compute, Apache Iceberg storage metadata overhead, and LLM gateway token burn down to individual tenants and pipelines—and automatically enforces multi-stage budget guardrails via a custom Kubernetes Operator before runaway workloads blow monthly budgets.
+Cloud billing dashboards are passive. `kube-finops-guard` attributes shared Kubernetes compute, Iceberg storage metadata overhead and LLM token burn to individual **tenants and pipelines**, then **enforces budgets automatically** through a custom operator, before a runaway workload blows the monthly cap.
 
----
+## Demo
 
-## Live Self-Healing Guardrails Demo
+A `TenantBudgetPolicy` reconciles live telemetry spikes through four stages and heals itself when the budget is raised:
 
-Watch `TenantBudgetPolicy` reconcile live telemetry spikes across four stages—from soft breach (`80%+` LLM downgrade & `3 -> 1` replica shrink) to hard breach (`100%+` scaling best-effort workloads to `0` while keeping critical SLA pods untouched) and self-healing auto-recovery when the budget is boosted (`3 -> 1 -> 0 -> 3` & `gpt-4o -> gpt-4o-mini -> 0 -> gpt-4o`):
+| Stage | Trigger | Replicas | LLM model |
+|---|---|---|---|
+| Healthy | `< 80%` | `3` | `gpt-4o` |
+| Soft breach | `80%+` | `3 → 1` | `gpt-4o → gpt-4o-mini` |
+| Hard breach | `100%+` | `→ 0` (critical SLA pods untouched) | `gpt-4o-mini` |
+| Auto-recovery | budget boosted | `→ 3` | `→ gpt-4o` |
 
 <div align="center">
-  <img src="docs/assets/demo.gif" alt="Self-Healing Kubernetes FinOps Operator Demo" width="100%" />
+  <img src="docs/assets/demo.gif" alt="Self-healing Kubernetes FinOps operator demo" width="100%" />
 </div>
 
 ---
 
-## Architecture & Closed-Loop Control Plane
+## Architecture
 
 ```mermaid
 flowchart TD
-    subgraph L1["1. Zero-Trust Admission & Telemetry"]
-        direction LR
-        VAP["<b>ValidatingAdmissionPolicy</b><br/>Enforces mandatory <code>tenant_id</code> label"]
-        TEL["<b>Telemetry Sources</b><br/>Prometheus / OpenCost • LLM Gateway • Iceberg Metadata"]
-    end
-
-    subgraph L2["2. Unit Economics Engine (DuckDB)"]
-        DDB["<b>Multi-Vector Cost Attribution SQL</b><br/>• Direct Compute (CPU/Mem hrs) + LLM Token Spend<br/>• Iceberg Small-File API Penalty (&lt;32MB S3/GCS tax)<br/>• Proportional Idle Split + Business Unit Cost ($/1M rows)"]
-    end
-
-    subgraph L3["3. Self-Healing K8s Operator (Kopf)"]
+    subgraph SRC["1. Sources"]
         direction TB
-        TBP["<b>TenantBudgetPolicy (CRD)</b><br/>15s Reconciliation Loop + etcd Snapshot"]
-        SOFT["<b>&ge; 80% Soft Breach</b><br/>Downgrade LLM (gpt-4o &rarr; mini)<br/>Shrink Best-Effort Replicas 50%"]
-        HARD["<b>&ge; 100% Hard Breach</b><br/>Scale Best-Effort Replicas to 0<br/>Protect Critical SLA Workloads"]
-        HEAL["<b>&lt; 80% Auto-Recovery</b><br/>Restore Exact Model &amp; Replica Snapshot"]
+        VAP["<b>Admission Policy</b><br/>requires tenant_id label"]
+        PROM["<b>Prometheus</b><br/>CPU / memory per tenant"]
+        SIM["<b>UI Spike Simulator</b><br/>synthetic events"]
+        COL["<b>Collector</b><br/>make collect"]
+        PROM --> COL
+    end
 
+    subgraph LAKE["2. Lakehouse & Engine"]
+        direction TB
+        S3[("<b>MinIO / S3</b><br/>raw/compute<br/>raw/simulated-events")]
+        ENG["<b>AttributionEngine</b><br/>in-memory DuckDB<br/>compute, LLM, Iceberg, idle<br/>cost per 1M rows"]
+        S3 --> ENG
+    end
+
+    subgraph OP["3. Operator (Kopf)"]
+        direction TB
+        TBP["<b>TenantBudgetPolicy</b><br/>15s reconcile loop"]
+        SOFT["<b>Soft breach, 80%+</b><br/>downgrade LLM<br/>shrink throttle set 50%"]
+        HARD["<b>Hard breach, 100%+</b><br/>throttle set to 0<br/>critical SLAs untouched"]
+        HEAL["<b>Below 80%</b><br/>restore snapshot"]
         TBP --> SOFT
         TBP --> HARD
         TBP --> HEAL
     end
 
-    subgraph L4["4. AI Cost Copilot (FastMCP)"]
-        MCP["<b>Natural-Language FinOps Server</b><br/>Cursor • Claude Desktop • Slack<br/>• <code>get_tenant_spend()</code><br/>• <code>detect_waste_anomalies()</code><br/>• <code>simulate_budget_impact()</code>"]
+    subgraph USE["4. Consumers"]
+        direction TB
+        UI["<b>Streamlit UI</b><br/>costs + budget control"]
+        MCP["<b>FastMCP Copilot</b><br/>spend, anomalies, what-if"]
     end
 
-    VAP --> DDB
-    TEL --> DDB
-    DDB --> TBP
-    DDB --> MCP
+    COL --> S3
+    SIM --> S3
+    ENG --> TBP
+    ENG --> UI
+    ENG --> MCP
+    UI -->|patch budget| TBP
 ```
+
+**Throttle set:** the `targetBestEffortDeployments` list (`BestEffortShrink`), or every tenant Deployment except `targetCriticalSLAs` (`CriticalOnly`).
 
 ---
 
 ## Key Capabilities
 
-### 1. True Multi-Tenant Unit Economics (`src/attribution/engine.py`)
-Raw cloud invoices obscure shared infrastructure waste. The concurrency-safe DuckDB analytical engine computes four distinct cost vectors per tenant and pipeline:
-* **Direct Compute & LLM Spend:** Calculates exact CPU core-hours, memory GB-hours, and model-specific input/output token spend (`gpt-4o`, `gpt-4o-mini`, `claude-3-5-sonnet`).
-* **Iceberg Small-File API Penalty:** Penalizes uncompacted streaming tables where average file size drops below `32 MB`, reflecting S3/GCS `LIST`/`GET` metadata overhead (`(file_count / 10,000) * rate * (32 / avg_file_mb)`).
-* **Proportional Idle Overhead:** Computes unallocated node pool capacity (`total_infra_bill - total_allocated_compute`) and distributes it across tenants weighted by their active compute footprint.
-* **Business Efficiency Metric:** Tracks `cost_per_million_rows_usd` so platform teams measure cost efficiency relative to data throughput.
+### 1. Multi-tenant unit economics: `src/attribution/engine.py`
+A stateless engine reads immutable Parquet batches from S3/MinIO through in-memory DuckDB (`httpfs`). There is no local database file, so any operator, UI or MCP replica queries the same data. Four cost vectors per tenant and pipeline:
 
-### 2. Zero-Trust Attribution (`deploy/policies/require-tenant-label.yaml`)
-Uses a Kubernetes-native CEL `ValidatingAdmissionPolicy` to reject any `Deployment`, `StatefulSet`, `Job`, or `CronJob` missing a non-empty `tenant_id` label on both the workload metadata and Pod template—preventing unattributed "mystery spend" at admission time.
+* **Direct compute & LLM spend:** CPU core-hours, memory GB-hours, and per-model input/output token cost (`gpt-4o`, `gpt-4o-mini`, `claude-3-5-sonnet`).
+* **Iceberg small-file penalty:** charges tables whose average file size falls below `32 MB` for `LIST`/`GET` overhead: `(file_count / 10,000) * rate * (32 / avg_file_mb)`.
+* **Proportional idle overhead:** `total_infra_bill - total_allocated_compute`, spread across tenants by compute footprint.
+* **Efficiency metric:** `cost_per_million_rows_usd`, so cost is judged against data throughput.
 
-### 3. Self-Healing Kubernetes Guardrails (`src/operator/controller.py`)
-A `kopf`-based Kubernetes Operator reconciles custom `TenantBudgetPolicy` (`tbp`) resources every 15 seconds:
-* **Auto-Onboarding (`@kopf.on.create`):** Automatically provisions `<tenantId>-llm-routing` ConfigMaps when a new `TenantBudgetPolicy` is created.
-* **Snapshot-Before-Mutate (`status.savedBaseline`):** Captures the tenant's live `ACTIVE_MODEL` and exact replica counts in Kubernetes `etcd` prior to throttling so the operator remains stateless and crash-safe.
-* **Soft Breach (`>= softThresholdPct`, default `80%`):** Downgrades `ACTIVE_MODEL` to `llmFallbackModel` (`gpt-4o-mini`) and shrinks `targetBestEffortDeployments` replicas by `softReplicaShrinkPct` (default `50%`, e.g., `3 -> 1` replica) with zero service downtime.
-* **Hard Breach (`>= hardThresholdPct`, default `100%`):** Shrinks `targetBestEffortDeployments` replicas by `hardReplicaShrinkPct` (default `100%`, scaling down to `0` replicas) and sets `BUDGET_STATE=HARD_THROTTLED`, while leaving critical SLA workloads (`must-not-die`) untouched.
-* **Bidirectional Auto-Recovery (`< softThresholdPct`):** When a budget cap is raised (or a new billing cycle begins), the operator automatically restores the exact snapshotted LLM model and original pod replica counts.
+### 2. Zero-trust attribution: `deploy/policies/require-tenant-label.yaml`
+A CEL `ValidatingAdmissionPolicy` rejects any `Deployment`, `StatefulSet`, `Job` or `CronJob` without a non-empty `tenant_id` label on both the workload and its Pod template. No unattributed "mystery spend".
 
-### 4. Interactive Chargeback & Budget Control UI (`src/ui/app.py`)
-A Streamlit dashboard featuring:
-* **Cost-Spike Simulator:** Inject normal Spark ETL, runaway `gpt-4o` prompt loops, or uncompacted Iceberg small-file storms on demand.
-* **Live Budget Policy Control:** Adjust `monthlyBudgetUsd` in real time or click **`+$500 Boost`** in the sidebar to patch the Kubernetes `TenantBudgetPolicy` and trigger auto-recovery live.
-* **Real-Time Guardrail Status:** Displays live `kubectl get tbp -o wide` status columns directly below unit-economics cost breakdowns.
+### 3. Self-healing guardrails: `src/operator/controller.py`
+A `kopf` operator reconciles `TenantBudgetPolicy` (`tbp`) resources every 15 seconds.
 
-<div align="center">
-  <img src="docs/assets/streamlit_ui.png" alt="Interactive Chargeback and Budget Control Streamlit UI" width="100%" />
-</div>
+* **Auto-onboarding:** creating a policy provisions a `<tenantId>-llm-routing` ConfigMap.
+* **Snapshot before mutate:** live `ACTIVE_MODEL` and replica counts are saved to `status.savedBaseline` in etcd, so the operator is stateless and crash-safe.
+* **Soft breach (`>= softThresholdPct`, default 80%):** downgrades to `llmFallbackModel` and shrinks the throttle set by `softReplicaShrinkPct` (default 50%, e.g. `3 → 1`) with no downtime.
+* **Hard breach (`>= hardThresholdPct`, default 100%):** shrinks by `hardReplicaShrinkPct` (default 100%, i.e. `0` replicas) and sets `BUDGET_STATE=HARD_THROTTLED`. Critical SLA workloads stay up.
+* **Bidirectional recovery (`< softThresholdPct`):** when the cap is raised or a new cycle starts, the exact snapshotted model and replica counts are restored, including workloads discovered mid-breach in `CriticalOnly` mode.
 
-### 5. AI Cost Copilot (`src/mcp_server/server.py`)
-Exposes FinOps telemetry via the **Model Context Protocol (MCP)** (`get_tenant_spend`, `detect_waste_anomalies`, `simulate_budget_impact`) so engineers can investigate spend anomalies and run what-if forecasts directly inside Cursor, Claude Desktop, or Slack bots.
+**Guardrail modes (`spec.guardrailMode`)**
 
----
+| Mode | Throttles | Use when |
+|---|---|---|
+| `BestEffortShrink` (default) | Only `targetBestEffortDeployments` | You know which workloads are expendable |
+| `CriticalOnly` | Every `tenant_id=<tenantId>` Deployment **except** `targetCriticalSLAs` | New tenant workloads should be protected from overspend automatically |
 
-## Repository Structure
+CRD validation (CEL) rejects an empty `targetCriticalSLAs` in `CriticalOnly` (it would freeze the whole tenant) and rejects the *other* mode's list, so switching modes means removing the old list.
 
-```text
-kube-finops-guard/
-├── Makefile                                  # One-command sandbox lifecycle (uv + kind)
-├── pyproject.toml                            # Python 3.11+ dependencies & Hatch build config
-├── docs/
-│   └── assets/
-│       ├── demo.gif                          # Live self-healing K8s guardrail recording
-│       ├── demo.tape                         # VHS terminal recording script
-│       └── streamlit_ui.png                  # Streamlit chargeback & budget control UI
-├── deploy/
-│   ├── crds/
-│   │   └── tenantbudgetpolicy-crd.yaml       # CustomResourceDefinition (`tbp`) with printer columns
-│   ├── policies/
-│   │   └── require-tenant-label.yaml         # Native CEL ValidatingAdmissionPolicy
-│   └── manifests/
-│       └── demo-workloads.yaml               # Best-effort, critical-SLA & live RAG workloads
-├── src/
-│   ├── attribution/
-│   │   └── engine.py                         # DuckDB unit economics & idle allocation SQL
-│   ├── operator/
-│   │   └── controller.py                     # Self-healing Kopf K8s reconciliation controller
-│   ├── mcp_server/
-│   │   └── server.py                         # FastMCP server for AI cost debugging
-│   └── ui/
-│       └── app.py                            # Streamlit Chargeback UI, Spike Simulator & Budget Control
-└── data/                                     # Local DuckDB state volume
+```yaml
+spec:
+  guardrailMode: CriticalOnly
+  targetCriticalSLAs: ["team-ml-search-must-not-die"]   # everything else the tenant owns is throttled
 ```
 
+<details>
+<summary><b>Policy reference (<code>spec</code>)</b></summary>
+
+| Field | Default | Purpose |
+|---|---|---|
+| `tenantId`, `monthlyBudgetUsd` | required | Tenant to meter and its monthly cap |
+| `softThresholdPct` / `softReplicaShrinkPct` | `80` / `50` | Utilization that triggers LLM downgrade + partial shrink |
+| `hardThresholdPct` / `hardReplicaShrinkPct` | `100` / `100` | Utilization that triggers full throttle (`100` = scale to 0) |
+| `llmFallbackModel` | `gpt-4o-mini` | Model written to `<tenantId>-llm-routing` on breach |
+| `guardrailMode` | `BestEffortShrink` | `BestEffortShrink` or `CriticalOnly` |
+| `targetBestEffortDeployments` | `[]` | Throttle list for `BestEffortShrink` (may be empty for LLM-downgrade-only); must be empty in `CriticalOnly` |
+| `targetCriticalSLAs` | `[]` | Allow-list for `CriticalOnly` (required, non-empty); must be empty in `BestEffortShrink` |
+
+</details>
+
+### 4. Stateless telemetry pipeline: `src/telemetry/collector.py`
+Everything is immutable Parquet under `s3://finops-telemetry/raw/<source>/`, and the engine unions all sources.
+
+* **Prometheus collector (`make collect`):** per-tenant CPU core-hours, memory GB-hours and cluster allocatable CPU, joined to `tenant_id` pod labels from `kube-state-metrics`. One batch per scrape goes to `raw/compute/` via `AttributionEngine.write_batch()`.
+* **Simulator events:** the UI spike simulator writes to `raw/simulated-events/` via `ingest_metrics()`, so demo spikes and real scrapes share one pipeline.
+* **MinIO in Kind:** `deploy/manifests/minio.yaml` deploys MinIO and a bucket-init Job. Credentials come from a git-ignored `.env`, turned into a `Secret` by `make deploy-minio`.
+
+### 5. Chargeback & budget control UI: `src/ui/app.py`
+Streamlit dashboard with:
+* **Cost-spike simulator:** normal Spark ETL, runaway `gpt-4o` prompt loops, or Iceberg small-file storms on demand.
+* **Live budget control:** edit `monthlyBudgetUsd` or hit **`+$500 Boost`** to patch the `TenantBudgetPolicy` and trigger recovery.
+* **Guardrail status:** live `kubectl get tbp -o wide` columns beside the cost breakdown.
+
+<div align="center">
+  <img src="docs/assets/streamlit_ui.png" alt="Streamlit chargeback and budget control UI" width="100%" />
+</div>
+
+### 6. AI cost copilot: `src/mcp_server/server.py`
+An MCP server exposing `get_tenant_spend`, `detect_waste_anomalies` and `simulate_budget_impact`, so you can investigate spend and run what-if forecasts from Cursor, Claude Desktop or Slack bots.
+
 ---
 
-## Quickstart: Local Sandbox Demo
+## Quickstart
 
-### Prerequisites
-* **Docker** (running locally)
-* **Kind** (`brew install kind`) & **kubectl**
-* **Python 3.11+** & **[uv](https://astral.sh)** (Astral's high-performance Python package and project manager)
+**Prerequisites:** Docker, [Kind](https://kind.sigs.k8s.io), `kubectl`, Helm, Python 3.12+ and [uv](https://docs.astral.sh/uv/).
 
-### 1. Launch the Stack
-`make demo` syncs dependencies via `uv`, creates an isolated local Kind cluster (saving credentials to `./.kubeconfig` so your existing `~/.kube/config` remains untouched), applies the CRD, admission policy, and workloads, starts the operator, and opens the Streamlit dashboard:
+### 1. Configure credentials
+MinIO credentials are never committed (the file is git-ignored):
+```bash
+cp deploy/manifests/.env.example deploy/manifests/.env
+# edit MINIO_ROOT_USER / MINIO_ROOT_PASSWORD
+```
+`make deploy-minio` turns it into the `minio-credentials` `Secret`, and the Python services read it via `python-dotenv`. Optional overrides: `S3_ENDPOINT_URL` (`http://localhost:9000`), `FINOPS_S3_BUCKET` (`finops-telemetry`), `PROMETHEUS_URL` (`http://localhost:9090`).
 
+### 2. Launch
 ```bash
 make demo
 ```
-Open **`http://localhost:8501`** in your browser.
+This syncs dependencies, creates an isolated Kind cluster (credentials go to `./.kubeconfig`, so `~/.kube/config` stays untouched), applies the CRD and admission policy, deploys MinIO and `kube-prometheus-stack`, applies demo workloads, port-forwards MinIO, starts the operator and opens the dashboard at **http://localhost:8501**.
 
-### 2. Verify Admission Enforcement
-Confirm Kubernetes blocks untagged workloads at the front door:
+| Target | What it does |
+|---|---|
+| `make demo` | Full stack, end to end |
+| `make collect` | Scrape Prometheus → Parquet in MinIO (needs a few minutes of pod activity) |
+| `make view-stats` | Inspect raw MinIO Parquet + unified unit economics |
+| `make stop` | Stop local processes (`kopf`, `streamlit`, port-forwards) |
+| `make clean` | `stop` + delete the Kind cluster (telemetry goes with it) |
+
+### 3. Verify admission enforcement
 ```bash
 kubectl --kubeconfig ./.kubeconfig create deployment rogue-job --image=busybox -- sleep 3600
 # Error: ValidatingAdmissionPolicy 'require-tenant-id-label' denied request
 ```
 
-### 3. Watch Live Pod Shrinking, Model Switching & Auto-Recovery
-Open two extra terminal windows to observe pod scaling and live model routing updates in real time:
+### 4. Watch the full lifecycle
+In two extra terminals:
+```bash
+kubectl --kubeconfig ./.kubeconfig get pods -w                    # A: pods shrink and recover (3 -> 1 -> 0 -> 3)
+kubectl --kubeconfig ./.kubeconfig logs -l app=ai-rag-service -f  # B: gpt-4o -> gpt-4o-mini
+```
 
-* **Terminal A — Watch Pods Shrink & Recover Live (`3 -> 1 -> 0 -> 3`):**
-  ```bash
-  kubectl --kubeconfig ./.kubeconfig get pods -w
-  ```
-* **Terminal B — Stream Simulated AI RAG Service Logs (`gpt-4o` -> `gpt-4o-mini`):**
-  ```bash
-  kubectl --kubeconfig ./.kubeconfig logs -l app=ai-rag-service -f
-  ```
+Then, in the Streamlit UI:
 
-Now trigger the full lifecycle from the Streamlit UI (`http://localhost:8501`):
+1. **Soft guardrail (80%+):** select `team-ml-search`, choose **LLM Prompt Loop Spike (GPT-4o)**, click **Inject Telemetry Event**. Within 15s, A shows `team-ml-search-spark-best-effort` shrinking `3 → 1`, and B flips to `ACTIVE_MODEL=gpt-4o-mini` (`BUDGET_STATE=SOFT_ALERT_DOWNGRADED`).
+2. **Hard guardrail (100%+):** inject the spike again to cross the `$250` budget. `spark-best-effort` goes to `0`, while `team-ml-search-must-not-die` stays `3/3 Running`. Follow status with `kubectl --kubeconfig ./.kubeconfig get tbp -w`.
+3. **Auto-recovery (`< 80%`):** click **`+$500 Boost`** under *Live Budget Policy Control*, or patch from the CLI:
+   ```bash
+   kubectl --kubeconfig ./.kubeconfig patch tbp team-ml-search-policy \
+     --type=merge -p '{"spec":{"monthlyBudgetUsd": 1000.0}}'
+   ```
+   Within 15s the pods return to `3/3`, the model returns to `gpt-4o`, and `STATE` goes back to `HEALTHY`.
 
-1. **Trigger Soft Guardrail (`80%+`):** In the Streamlit sidebar, select `team-ml-search`, choose **LLM Prompt Loop Spike (GPT-4o)**, and click **Inject Telemetry Event**. Within 15 seconds:
-   * **Terminal A (`get pods -w`):** `team-ml-search-spark-best-effort` shrinks by 50%, terminating 2 pods (`3 -> 1` replica).
-   * **Terminal B (`logs -f`):** `ai-rag-service` logs flip live from `ACTIVE_MODEL=gpt-4o` to **`ACTIVE_MODEL=gpt-4o-mini`** (`BUDGET_STATE=SOFT_ALERT_DOWNGRADED`).
-2. **Trigger Hard Guardrail (`100%+`):** Inject the spike a second time to cross the `$250` budget:
-   * **Terminal A (`get pods -w`):** `team-ml-search-spark-best-effort` scales down to **`0` replicas**, while `team-ml-search-must-not-die` remains protected at **`3/3` Running**.
-   * Watch the live `TenantBudgetPolicy` status columns at any time:
-     ```bash
-     kubectl --kubeconfig ./.kubeconfig get tbp -w
-     ```
-3. **Trigger Self-Healing Auto-Recovery (`< 80%`):**
-   * In the Streamlit sidebar under **2. Live Budget Policy Control**, click **`+$500 Boost`** (or enter a higher dollar amount and click **Apply Budget**)—or patch via CLI:
-     ```bash
-     kubectl --kubeconfig ./.kubeconfig patch tbp team-ml-search-policy \
-       --type=merge -p '{"spec":{"monthlyBudgetUsd": 1000.0}}'
-     ```
-   * Within 15 seconds, **Terminal A** shows `team-ml-search-spark-best-effort` spinning back up to `3/3 Running`, **Terminal B** switches back to `ACTIVE_MODEL=gpt-4o`, and `STATE` returns to `HEALTHY`.
-
-### 4. Connect the AI Cost Copilot (MCP)
-Add this server configuration to Cursor or Claude Desktop to query live spend in plain English:
-
+### 5. Connect the AI copilot (MCP)
+Add to Cursor or Claude Desktop:
 ```json
 {
   "mcpServers": {
@@ -203,24 +221,141 @@ Add this server configuration to Cursor or Claude Desktop to query live spend in
   }
 }
 ```
+Try: *"Which tenants have Iceberg small-file penalties right now?"* or *"Simulate team-ml-search spend at 3x traffic if we switch to gpt-4o-mini."*
 
-Example prompts:
-* *"Which tenants have Iceberg small-file penalties right now?"*
-* *"Simulate team-ml-search spend at 3x traffic if we switch to gpt-4o-mini."*
+---
 
-### 5. Tear Down
-Stop local processes (`kopf` and `streamlit`), delete the Kind cluster, and wipe local DuckDB state:
+## Adding a Collector
+
+Every source (LiteLLM, PyIceberg, OpenCost, Spark/Flink metrics, a billing export…) follows one contract, so a new one never touches the operator, UI or MCP server:
+
+```text
+source API ──▶ collector (fetch → DataFrame) ──▶ AttributionEngine.write_batch(prefix, df)
+                                                        │  s3://finops-telemetry/raw/<prefix>/batch_*.parquet
+                                                        ▼
+        SOURCE_SELECTS[prefix] (maps your columns → RAW_COLUMNS) ──▶ raw_usage view ──▶ unit economics
+```
+
+**Step 1: copy the template.**
 ```bash
-make clean
+cp src/telemetry/collector_template.py src/telemetry/litellm_collector.py
+```
+Set `PREFIX` (e.g. `"llm"`) and implement `fetch()`. Collector rules:
+
+| Rule | Why |
+|---|---|
+| Include a string `tenant_id` and a UTC timestamp | Attribution joins on tenant; idle cost is bucketed hourly |
+| Write only via `AttributionEngine().write_batch(PREFIX, df)` | Shared credentials, endpoint and `batch_<UTC>_<uuid>.parquet` naming |
+| Return `None` and write nothing when there is no data | Empty Parquet files break schema inference |
+| Never overwrite or delete batches | Keeps replicas and re-runs idempotent |
+| Config from env vars; secrets only from env or a K8s `Secret` | Nothing sensitive is committed |
+
+**Step 2: register it in `src/attribution/engine.py`.** The `SELECT` must return **exactly** the `RAW_COLUMNS` (names and types) and read from `{path}`. Sources with no data yet are skipped automatically.
+
+```python
+SOURCE_SELECTS["llm"] = """
+    SELECT
+        CAST(timestamp AS TIMESTAMP)              AS ts,
+        CAST(tenant_id AS VARCHAR)                AS tenant_id,
+        CAST(model AS VARCHAR)                    AS pipeline_name,
+        'llm-gateway'                             AS workload_type,
+        CAST(0.0 AS DOUBLE)                       AS cpu_core_hrs,
+        CAST(0.0 AS DOUBLE)                       AS mem_gb_hrs,
+        CAST(model AS VARCHAR)                    AS llm_model,
+        CAST(prompt_tokens AS BIGINT)             AS prompt_tokens,
+        CAST(completion_tokens AS BIGINT)         AS completion_tokens,
+        CAST(0 AS BIGINT)                         AS iceberg_file_count,
+        CAST(0.0 AS DOUBLE)                       AS iceberg_avg_file_mb,
+        CAST(0 AS BIGINT)                         AS rows_processed
+    FROM read_parquet('{path}')
+"""
+```
+A new cost *vector* (not just new columns) also needs the column added to `RAW_COLUMNS` in every entry, plus SQL and rates in `compute_unit_economics()`.
+
+**Step 3: run locally.**
+```bash
+uv run python -m src.telemetry.litellm_collector   # with port-forwards open
+make view-stats                                    # file count and tenant totals should grow
+```
+
+**Step 4: schedule in production** as one `CronJob` per source (one failure domain each), reusing the platform image:
+
+<details>
+<summary><b>Example CronJob manifest</b></summary>
+
+```yaml
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: finops-collector-llm
+  labels: { tenant_id: platform-infra }        # required by the admission policy
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid                    # no overlapping scrapes
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels: { tenant_id: platform-infra }
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: collector
+              image: <registry>/kube-finops-guard:<tag>   # see Roadmap: Containerization & Helm
+              command: ["python", "-m", "src.telemetry.litellm_collector"]
+              env:
+                - { name: S3_ENDPOINT_URL, value: "http://minio.default.svc:9000" }
+                - { name: MY_SOURCE_URL, value: "http://litellm.default.svc:4000" }
+              envFrom:
+                - secretRef: { name: minio-credentials }    # S3 credentials
+                - secretRef: { name: litellm-credentials }  # source token
+```
+</details>
+
+**Production checklist**
+* **Cadence:** match the source's rate window (Prometheus queries use `[5m]`, so run every 5 minutes).
+* **Credentials:** a dedicated S3 user with write access to `raw/<prefix>/` only; read access stays with the operator, UI and MCP identities.
+* **Alerting:** alert when no batch lands for 2 intervals. Stale data silently under-reports spend and delays guardrails.
+* **Retention:** an S3 lifecycle rule per prefix (e.g. expire after 90 days) and periodic compaction.
+* **Cost:** one small file per scrape per source adds up on `LIST` calls. Raise the interval or compact once file counts reach the tens of thousands.
+
+---
+
+## Repository Structure
+
+```text
+kube-finops-guard/
+├── Makefile                          # Sandbox lifecycle (uv, kind, MinIO, Prometheus, collector)
+├── pyproject.toml                    # Python 3.12+ deps & Hatch build config
+├── deploy/
+│   ├── crds/tenantbudgetpolicy-crd.yaml    # CRD (tbp): budgets, thresholds, guardrailMode
+│   ├── policies/require-tenant-label.yaml  # CEL ValidatingAdmissionPolicy
+│   └── manifests/                          # demo-workloads, minio, .env.example
+├── docs/assets/                      # demo.gif, demo.tape (VHS script), streamlit_ui.png
+├── scripts/test_duckdb_s3.py         # Inspect raw Parquet + unified unit economics
+├── src/
+│   ├── attribution/engine.py         # S3 + DuckDB unit economics, SOURCE_SELECTS registry
+│   ├── telemetry/                    # collector.py, collector_template.py, .env.example
+│   ├── operator/controller.py        # Kopf reconciliation controller
+│   ├── mcp_server/server.py          # FastMCP cost copilot
+│   └── ui/app.py                     # Streamlit UI, spike simulator, budget control
+└── .github/workflows/quality-checks.yml   # Ruff lint/format + manifest validation
 ```
 
 ---
 
-## Production Architecture Roadmap
+## Roadmap
 
-* **Telemetry Ingestion:** Replace the synthetic UI simulator with a 5-minute Kubernetes CronJob scraping Prometheus + OpenCost (node-level Spot/On-Demand pricing), LiteLLM gateway logs, and PyIceberg catalog manifest tables.
-* **Storage Backend:** Persist raw telemetry to an Apache Iceberg table on S3/GCS and query it directly from stateless Operator and MCP replicas via DuckDB's `iceberg_scan()` extension.
-* **Observability Stack:** Deploy `kube-prometheus-stack` and `loki-stack` with Prometheus Gauge metrics exported from `src/operator/controller.py` for unified Grafana dashboards.
-* **Budget Increase Approval Mechanism:** Replace direct `kubectl patch` / UI budget boosts with a two-tier FinOps governance workflow:
-  * **GitOps PR & CODEOWNERS Gate:** Manage `TenantBudgetPolicy` manifests in Git synced via ArgoCD/Flux, requiring FinOps/Engineering Director `CODEOWNERS` approval on pull requests that raise `monthlyBudgetUsd` (enforced by a `ValidatingAdmissionPolicy` blocking direct non-GitOps edits).
-  * **Self-Service `BudgetIncreaseRequest` CRD + Slack Approval:** Introduce a `BudgetIncreaseRequest` custom resource that posts an interactive Slack approval card (showing current burn rate, root-cause anomaly summary, and projected ROI) to budget owners—automatically patching `TenantBudgetPolicy.spec.monthlyBudgetUsd` only once an authorized approver signs off.
+**Done**
+- [x] Core prototype: CEL admission policy, `TenantBudgetPolicy` CRD, Kopf operator, Streamlit UI, FastMCP server.
+- [x] S3/MinIO foundation with `Secret`-based credentials and automated bucket init.
+- [x] Prometheus compute collector (`kube-prometheus-stack`) writing Parquet to MinIO, queried statelessly by engine, operator, UI and MCP.
+
+**Next**
+- [ ] **LLM & Iceberg telemetry:** LiteLLM `/spend/logs` and PyIceberg `table.inspect.files()` as new [collectors](#adding-a-collector), replacing simulated events.
+- [ ] **Containerization & Helm:** multi-stage image (DuckDB `httpfs` pre-installed) and a Helm chart for operator, 5-minute collector `CronJob`, UI and MCP, with least-privilege RBAC.
+- [ ] **Guardrail hardening:** cooldown hysteresis against threshold flapping, Spark/Flink CRD scaling, `kopf` peering for leader election, and Prometheus gauges (`finops_tenant_spend_usd`, `finops_budget_utilization_pct`, `finops_guardrail_state`).
+- [ ] **Governance & CI:** GitOps-only budget increases (ArgoCD/Flux + `CODEOWNERS`, enforced by a `ValidatingAdmissionPolicy`), a `BudgetIncreaseRequest` CRD with Slack approval cards, and an end-to-end Kind pipeline in GitHub Actions.

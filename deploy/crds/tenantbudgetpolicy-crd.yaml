@@ -48,7 +48,7 @@ spec:
               properties:
                 tenantId:
                   type: string
-                  description: "Unique tenant identifier matching `tenant_id` pod labels and DuckDB telemetry."
+                  description: "Unique tenant identifier matching `tenant_id` pod labels and S3/MinIO telemetry."
                 monthlyBudgetUsd:
                   type: number
                   minimum: 0
@@ -81,12 +81,30 @@ spec:
                   type: string
                   default: "gpt-4o-mini"
                   description: "Cost-efficient LLM model written to `<tenantId>-llm-routing` ConfigMap upon soft/hard breach."
+                guardrailMode:
+                  type: string
+                  enum: ["BestEffortShrink", "CriticalOnly"]
+                  default: "BestEffortShrink"
+                  description: "Which workloads are throttled on breach. BestEffortShrink: only Deployments listed in `targetBestEffortDeployments`. CriticalOnly: every Deployment labelled `tenant_id=<tenantId>` in the namespace EXCEPT those listed in `targetCriticalSLAs` (allow-list; new tenant workloads are covered automatically)."
                 targetBestEffortDeployments:
                   type: array
                   items:
                     type: string
                   default: []
-                  description: "List of non-critical Deployment names in the same namespace eligible for automated replica shrinking."
+                  description: "Used when guardrailMode=BestEffortShrink: non-critical Deployment names in the same namespace eligible for automated replica shrinking."
+                targetCriticalSLAs:
+                  type: array
+                  items:
+                    type: string
+                  default: []
+                  description: "Used when guardrailMode=CriticalOnly: Deployment names that are never scaled. Everything else owned by the tenant is shrunk/frozen per the soft/hard shrink percentages."
+              x-kubernetes-validations:
+                - rule: "self.guardrailMode != 'CriticalOnly' || size(self.targetCriticalSLAs) > 0"
+                  message: "guardrailMode=CriticalOnly requires a non-empty targetCriticalSLAs (otherwise every tenant workload would be frozen)."
+                - rule: "self.guardrailMode != 'CriticalOnly' || size(self.targetBestEffortDeployments) == 0"
+                  message: "targetBestEffortDeployments is ignored when guardrailMode=CriticalOnly; remove it."
+                - rule: "self.guardrailMode != 'BestEffortShrink' || size(self.targetCriticalSLAs) == 0"
+                  message: "targetCriticalSLAs is ignored when guardrailMode=BestEffortShrink; remove it."
 
             # ------------------------------------------------------------------
             # `.status`: Observed State & Recovery Memory (Managed by Kopf Operator)
@@ -96,7 +114,7 @@ spec:
               properties:
                 currentSpendUsd:
                   type: number
-                  description: "Latest cumulative tenant spend in USD computed by the DuckDB attribution engine."
+                  description: "Latest cumulative tenant spend in USD computed by the S3-backed attribution engine."
                 utilizationPct:
                   type: number
                   description: "Current budget utilization percentage `(currentSpendUsd / monthlyBudgetUsd) * 100`."

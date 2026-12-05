@@ -7,8 +7,6 @@ from kubernetes.client.rest import ApiException
 
 from src.attribution.engine import AttributionEngine
 
-engine = AttributionEngine()
-
 
 @kopf.on.startup()
 def configure(settings: kopf.OperatorSettings, **_):
@@ -50,11 +48,18 @@ def reconcile_budget(spec, status, name, namespace, patch, logger, **kwargs):
     hard_pct = int(spec.get("hardThresholdPct", 100))
     hard_shrink_pct = int(spec.get("hardReplicaShrinkPct", 100))
     fallback_model = spec.get("llmFallbackModel", "gpt-4o-mini")
-    target_deploys = spec.get("targetBestEffortDeployments", [])
+    guardrail_mode = spec.get("guardrailMode", "BestEffortShrink")
 
     baseline = dict(status.get("savedBaseline") or {})
 
-    df = engine.compute_unit_economics()
+    try:
+        df = AttributionEngine().compute_unit_economics()
+    except Exception as e:  # noqa: BLE001 - keep the operator alive on any S3/DuckDB failure
+        logger.warning(
+            f"[{tenant_id}] Failed querying unit economics from S3/MinIO: {e}"
+        )
+        return
+
     tenant_df = df[df["tenant_id"] == tenant_id]
     current_spend = (
         float(tenant_df["total_cost_usd"].sum()) if not tenant_df.empty else 0.0
@@ -63,16 +68,18 @@ def reconcile_budget(spec, status, name, namespace, patch, logger, **kwargs):
 
     core_v1 = kubernetes.client.CoreV1Api()
     apps_v1 = kubernetes.client.AppsV1Api()
+    target_deploys = (
+        _resolve_target_deployments(apps_v1, spec, tenant_id, namespace, guardrail_mode)
+        if utilization >= soft_pct
+        else []
+    )
 
     # 1. HARD BREACH (>= hardThresholdPct)
     if utilization >= hard_pct:
         state = "HARD_THROTTLED"
         if "model" not in baseline:
             baseline["model"] = _read_current_model(core_v1, tenant_id, namespace)
-        if "replicas" not in baseline:
-            baseline["replicas"] = _read_current_replicas(
-                apps_v1, target_deploys, namespace
-            )
+        _sync_baseline(apps_v1, baseline, target_deploys, namespace, logger)
 
         target_map = _compute_shrunk_replicas(baseline["replicas"], hard_shrink_pct)
         scaled = _scale_deployments(apps_v1, target_map, namespace, logger)
@@ -86,10 +93,7 @@ def reconcile_budget(spec, status, name, namespace, patch, logger, **kwargs):
         state = "SOFT_ALERT_DOWNGRADED"
         if "model" not in baseline:
             baseline["model"] = _read_current_model(core_v1, tenant_id, namespace)
-        if "replicas" not in baseline:
-            baseline["replicas"] = _read_current_replicas(
-                apps_v1, target_deploys, namespace
-            )
+        _sync_baseline(apps_v1, baseline, target_deploys, namespace, logger)
 
         target_map = _compute_shrunk_replicas(baseline["replicas"], soft_shrink_pct)
         scaled = _scale_deployments(apps_v1, target_map, namespace, logger)
@@ -129,6 +133,52 @@ def reconcile_budget(spec, status, name, namespace, patch, logger, **kwargs):
     patch.status["state"] = state
     patch.status["lastAction"] = action
     patch.status["savedBaseline"] = baseline
+
+
+def _resolve_target_deployments(
+    apps_v1, spec, tenant_id: str, namespace: str, mode: str
+) -> list[str]:
+    """Return the Deployments to throttle for this policy.
+
+    BestEffortShrink: exactly `targetBestEffortDeployments`.
+    CriticalOnly: every Deployment labelled tenant_id=<tenant> except `targetCriticalSLAs`,
+    so workloads added later are covered without editing the policy.
+    """
+    if mode != "CriticalOnly":
+        return list(spec.get("targetBestEffortDeployments") or [])
+
+    critical = set(spec.get("targetCriticalSLAs") or [])
+    if (
+        not critical
+    ):  # CRD validation forbids this; never freeze a whole tenant by accident
+        return []
+    deployments = apps_v1.list_namespaced_deployment(
+        namespace=namespace, label_selector=f"tenant_id={tenant_id}"
+    )
+    return sorted(
+        d.metadata.name for d in deployments.items if d.metadata.name not in critical
+    )
+
+
+def _sync_baseline(
+    apps_v1, baseline: dict, deploy_names: list[str], namespace: str, logger
+) -> None:
+    """Keep `baseline["replicas"]` aligned with the current target set.
+
+    * New targets get their original replica count recorded (existing entries are never
+      overwritten, so an already-throttled Deployment is not re-read as 0).
+    * Deployments that left the target set (e.g. moved into `targetCriticalSLAs` mid-breach)
+      are restored to their original count and dropped from the baseline.
+    """
+    replicas = baseline.setdefault("replicas", {})
+    missing = [name for name in deploy_names if name not in replicas]
+    replicas.update(_read_current_replicas(apps_v1, missing, namespace))
+
+    stale = {n: c for n, c in replicas.items() if n not in deploy_names}
+    if stale:
+        _scale_deployments(apps_v1, stale, namespace, logger)
+        for name in stale:
+            del replicas[name]
 
 
 def _compute_shrunk_replicas(
