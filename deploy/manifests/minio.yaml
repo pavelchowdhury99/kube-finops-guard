@@ -1,4 +1,3 @@
-# deploy/manifests/minio.yaml
 apiVersion: apps/v1
 kind: Deployment
 metadata:

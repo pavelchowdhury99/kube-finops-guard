@@ -148,6 +148,12 @@ spec:
   hardThresholdPct: 100
   hardReplicaShrinkPct: 100      # Scales baseline replicas to 0 on hard breach (3 -> 0)
   llmFallbackModel: "gpt-4o-mini"
+  # Mode is BestEffortShrink (default): only the deployments listed below are throttled.
+  # To switch to the allow-list mode, REMOVE targetBestEffortDeployments (the CRD rejects both
+  # lists together) and use instead:
+  #   guardrailMode: "CriticalOnly"
+  #   targetCriticalSLAs: ["team-ml-search-must-not-die"]   # everything else with this tenant_id is throttled
+  guardrailMode: "BestEffortShrink"
   targetBestEffortDeployments:
     - "team-ml-search-spark-best-effort"
     - "team-ml-search-ai-rag-service"
