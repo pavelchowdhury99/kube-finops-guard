@@ -1,0 +1,2 @@
+EndTimeStamp,InstanceID,Region,AssetClass,InstanceIDField,InstanceType,MarketPriceHourly,Version
+2030-01-01 00:00:00,kube-finops-guard-control-plane,local,Node,name,kind-node,0.1600,1

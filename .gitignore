@@ -1,10 +1,6 @@
 # Local Kubernetes sandbox credentials
 .kubeconfig
 
-# Local DuckDB state & write-ahead logs
-data/*.duckdb
-data/*.duckdb.wal
-
 # Python & uv artifacts
 .venv/
 __pycache__/

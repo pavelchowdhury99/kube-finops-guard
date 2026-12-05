@@ -1,13 +1,8 @@
 import os
-from pathlib import Path
 
 import s3fs
-from dotenv import load_dotenv
 
 from src.attribution.engine import AttributionEngine
-
-ENV_PATH = Path(__file__).resolve().parents[1] / "deploy" / "manifests" / ".env"
-load_dotenv(ENV_PATH)
 
 
 def inspect_all_telemetry() -> None:
@@ -22,10 +17,10 @@ def inspect_all_telemetry() -> None:
         client_kwargs={"endpoint_url": endpoint},
     )
 
-    compute_files = fs.glob("finops-telemetry/raw/compute/*.parquet")
+    opencost_files = fs.glob("finops-telemetry/raw/opencost/*.parquet")
     event_files = fs.glob("finops-telemetry/raw/simulated-events/*.parquet")
     print(
-        f"MinIO files found -> compute: {len(compute_files)} | artificial events: {len(event_files)}\n"
+        f"MinIO files found -> opencost: {len(opencost_files)} | artificial events: {len(event_files)}\n"
     )
 
     if event_files:
