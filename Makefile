@@ -17,6 +17,8 @@ cluster-up:
 deploy-crds:
 	kubectl --kubeconfig $(KUBECONFIG) apply -f deploy/crds/tenantbudgetpolicy-crd.yaml
 	kubectl --kubeconfig $(KUBECONFIG) apply -f deploy/policies/require-tenant-label.yaml
+
+workflow-deployment:
 	kubectl --kubeconfig $(KUBECONFIG) apply -f deploy/manifests/demo-workloads.yaml
 
 run-operator:
@@ -25,7 +27,17 @@ run-operator:
 run-ui:
 	uv run streamlit run src/ui/app.py
 
+deploy-minio:
+	kubectl --kubeconfig ./.kubeconfig create secret generic minio-credentials \
+		--from-env-file=deploy/manifests/.env \
+		--dry-run=client -o yaml | kubectl --kubeconfig ./.kubeconfig apply -f -
+	kubectl --kubeconfig ./.kubeconfig delete job minio-init-bucket --ignore-not-found=true
+	kubectl --kubeconfig ./.kubeconfig apply -f deploy/manifests/minio.yaml
+	kubectl --kubeconfig ./.kubeconfig rollout status deployment/minio --timeout=90s
+	kubectl --kubeconfig ./.kubeconfig wait --for=condition=complete job/minio-init-bucket --timeout=90s
+
 demo: setup cluster-up
+	setup workflow-deployment
 	@echo "Using isolated kubeconfig: $(KUBECONFIG)"
 	@echo "Starting kube-finops-guard Operator in background..."
 	@trap 'kill 0' EXIT; \
