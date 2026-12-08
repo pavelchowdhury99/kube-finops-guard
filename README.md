@@ -4,12 +4,15 @@
 
 **Kubernetes-native FinOps, chargeback and self-healing budget governance for multi-tenant data & AI platforms.**
 
+
 [![Quality & Manifest Checks](https://img.shields.io/github/actions/workflow/status/pavelchowdhury99/kube-finops-guard/quality-checks.yml?style=for-the-badge&logo=githubactions&logoColor=white&label=Quality%20%26%20Manifest%20Checks)](https://github.com/pavelchowdhury99/kube-finops-guard/actions/workflows/quality-checks.yml)
 ![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Kubernetes](https://img.shields.io/badge/Kubernetes-Operator-326CE5?style=for-the-badge&logo=kubernetes&logoColor=white)
 ![DuckDB](https://img.shields.io/badge/DuckDB-Unit%20Economics-FFF000?style=for-the-badge&logo=duckdb&logoColor=black)
 ![Apache Iceberg](https://img.shields.io/badge/Apache%20Iceberg-FinOps-1E90FF?style=for-the-badge)
 ![FastMCP](https://img.shields.io/badge/MCP-AI%20Cost%20Copilot-10B981?style=for-the-badge)
+
+[![M8ven Score](https://m8ven.ai/badge/mcp/pavelchowdhury99-kube-finops-guard-3y82de?v=9ef12842dadb6c24fd3633ed04ca8c6c)](https://m8ven.ai/mcp/pavelchowdhury99-kube-finops-guard-3y82de?s=readme)
 
 [Demo](#demo) • [Architecture](#architecture) • [Capabilities](#key-capabilities) • [Quickstart](#quickstart) • [Add a Collector](#adding-a-collector) • [Roadmap](#roadmap)
 
