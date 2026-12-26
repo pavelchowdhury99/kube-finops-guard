@@ -363,3 +363,5 @@ kube-finops-guard/
 - [ ] **Containerization & Helm:** multi-stage image (DuckDB `httpfs` pre-installed) and a Helm chart for operator, 5-minute collector `CronJob`, UI and MCP, with least-privilege RBAC.
 - [ ] **Guardrail hardening:** cooldown hysteresis against threshold flapping, Spark/Flink CRD scaling, `kopf` peering for leader election, and Prometheus gauges (`finops_tenant_spend_usd`, `finops_budget_utilization_pct`, `finops_guardrail_state`).
 - [ ] **Governance & CI:** GitOps-only budget increases (ArgoCD/Flux + `CODEOWNERS`, enforced by a `ValidatingAdmissionPolicy`), a `BudgetIncreaseRequest` CRD with Slack approval cards, and an end-to-end Kind pipeline in GitHub Actions.
+
+<!-- sync check: 2026-12-26 -->
